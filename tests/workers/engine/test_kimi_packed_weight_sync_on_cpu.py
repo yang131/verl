@@ -111,3 +111,20 @@ def _check_colocated_export(rank, rendezvous):
 
 def test_colocated_export_gathers_matrix_shards_and_keeps_expert_ownership(tmp_path):
     mp.spawn(_check_colocated_export, args=(str(tmp_path / "gloo_rendezvous"),), nprocs=4, join=True)
+
+
+@pytest.mark.parametrize("projection,width", [("gate_up_proj", 8), ("down_proj", 4)])
+def test_kimi_k31_streams_native_vllm_030_keys_with_global_expert_offsets(projection, width):
+    original = torch.arange(2 * 3 * width, dtype=torch.float32).reshape(2, 3, width)
+    name = f"model.layers.7.block_sparse_moe.experts.{projection}.__verl_packed_local__.4"
+    updates = dict(unfuse_moe_params([(name, original)], model_type="kimi_k31"))
+    prefix = "model.layers.7.block_sparse_moe.experts"
+    if projection == "gate_up_proj":
+        assert set(updates) == {f"{prefix}.{expert}.{part}.weight" for expert in (4, 5) for part in ("w1", "w3")}
+        for offset in range(2):
+            torch.testing.assert_close(updates[f"{prefix}.{offset + 4}.w1.weight"], original[offset, :, :4].t())
+            torch.testing.assert_close(updates[f"{prefix}.{offset + 4}.w3.weight"], original[offset, :, 4:].t())
+    else:
+        assert set(updates) == {f"{prefix}.{expert}.w2.weight" for expert in (4, 5)}
+        for offset in range(2):
+            torch.testing.assert_close(updates[f"{prefix}.{offset + 4}.w2.weight"], original[offset].t())

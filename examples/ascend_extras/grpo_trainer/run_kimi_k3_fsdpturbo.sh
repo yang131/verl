@@ -69,6 +69,8 @@ export PYTHONPATH="${PROJECT_ROOT}/.python_deps/modelopt-0.46.0:${runtime_site}:
 export FSDP_TURBO_ROOT="${fsdp_turbo_path}"
 export VLLM_ASCEND_PATH="${vllm_ascend_path}"
 export ASCEND_RT_VISIBLE_DEVICES="${ASCEND_RT_VISIBLE_DEVICES:-${visible_devices_default}}"
+# Keep the free actor memory pool after reference inference by default.
+export VERL_REF_TO_ACTOR_EMPTY_CACHE="${VERL_REF_TO_ACTOR_EMPTY_CACHE:-0}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export NON_MEGATRON="${NON_MEGATRON:-true}"
 export RAY_ENABLE_UV_RUN_RUNTIME_ENV="${RAY_ENABLE_UV_RUN_RUNTIME_ENV:-0}"
