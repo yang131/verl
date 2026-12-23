@@ -33,6 +33,7 @@ from verl.experimental.agent_loop import (
 )
 from verl.trainer.ppo.v1 import tq_schema
 from verl.utils.distributed.ray_utils import auto_await
+from verl.utils.model_adapters import kimi_k31_compute_token_lengths
 from verl.utils.tensor.tensordict_utils import list_of_dict_to_tensordict
 
 logger = logging.getLogger(__name__)
@@ -167,6 +168,7 @@ class AgentLoopWorkerTQ(AgentLoopWorker):
             if not trajectory["validate"] and not do_sample:
                 apply_greedy_sampling_params(run_sampling_params)
 
+            tasks = []
             for i in range(n):
                 task = asyncio.create_task(
                     self._run_session(
@@ -241,14 +243,9 @@ class AgentLoopWorkerTQ(AgentLoopWorker):
                 input_ids.unsqueeze(0), attention_mask.unsqueeze(0), multi_modal_inputs
             ).squeeze(0)
 
-            rollout_key = tq_schema.trajectory_key(uid, session_id, i)
-            keys.append(rollout_key)
+            keys.append(tq_schema.trajectory_key(uid, session_id, i))
             field = output.as_dict()
             field.update(kwargs)
-            # ``uid`` intentionally remains the prompt/group id used by GRPO.
-            # Persist the unique TransferQueue row key separately so audit
-            # dumps can verify and sort rows without conflating the two ids.
-            field["rollout_key"] = rollout_key
             # do not store raw image/video
             field.pop("multi_modal_data", None)
             # TODO: uniform response_mask and loss_mask
@@ -258,12 +255,20 @@ class AgentLoopWorkerTQ(AgentLoopWorker):
             field["multi_modal_inputs"] = multi_modal_inputs
             fields.append(field)
             prompt_len, response_len = field["prompts"].size(0), field["responses"].size(0)
+            compute_seq_len = prompt_len + response_len
+            if self.model_config.hf_config.model_type == "kimi_k31":
+                compute_seq_len = int(
+                    kimi_k31_compute_token_lengths(
+                        input_ids.unsqueeze(0), multi_modal_inputs, self.model_config.hf_config
+                    ).item()
+                )
             tags.append(
                 {
                     "status": "success",
                     "prompt_len": prompt_len,
                     "response_len": response_len,
                     "seq_len": prompt_len + response_len,
+                    "compute_seq_len": compute_seq_len,
                     # These tags are used for off-policy staleness control, if a trajectory
                     # spans too many global steps, we need to filter it out.
                     # global_steps: which global steps this sample is from dataloader
